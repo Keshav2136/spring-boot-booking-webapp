@@ -1,53 +1,56 @@
-# Spring Boot Booking API
+# Booking (Web + API)
 
-![Java](https://img.shields.io/badge/Java-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white) ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-6DB33F?style=for-the-badge&logo=springboot&logoColor=white)
+Resource booking service (rooms, desks, equipment, slots) with overlap
+detection. Bookings are half-open intervals `[start, end)`, so one booking
+ending at 10:00 and the next starting at 10:00 on the same resource are both
+fine, while any true overlap is rejected with HTTP 409. Cancelling a booking
+frees its slot.
 
-A Spring Boot REST API project for booking management — creating and managing reservations through REST endpoints.
+## Run
+Requires Java 21 and Maven.
 
-## 🛠️ Tech Stack
-- Java
-- Spring Boot
-- Maven
-- REST APIs
-
-## 📦 Project Archive
-The full source code is provided in `spring-boot-booking-api.zip` in this repository. Download and unzip it to explore or run the project.
-
-## 🚀 Getting Started
-
-### Prerequisites
-- JDK (use the version specified in `pom.xml`)
-- Maven, or use the Maven wrapper (`./mvnw`) if included in the archive
-
-### 1. Unzip the project
 ```bash
-unzip spring-boot-booking-api.zip
-cd spring-boot-booking-api
+mvn spring-boot:run
+# listens on http://localhost:8089
 ```
-If the extracted folder has a different name, `cd` into that folder (the one containing `pom.xml`).
 
-### 2. Run the tests
+## Web UI
+Thymeleaf dashboard at `GET /`: add resources, book them with
+datetime forms (interpreted as UTC, labelled as such), check
+availability for a window, filter bookings by resource/status and
+cancel bookings. It uses the same in-memory `BookingService` as
+the REST API, so overlap rules are identical. Run
+`mvn spring-boot:run`, then open http://localhost:8089/ in a
+browser. Like the API, the web UI has no auth or persistence (see
+limits below).
+
+## Endpoints
+| Method | Path | Description |
+| --- | --- | --- |
+| GET | `/healthz` | Health check with counts |
+| POST | `/api/resources` | Add a bookable resource (`name`, `type`) |
+| GET | `/api/resources` | List resources |
+| GET | `/api/resources/{id}/availability?start=...&end=...` | Check a window |
+| POST | `/api/bookings` | Book (`resourceId`, `bookedBy`, `start`, `end` as ISO-8601 instants) |
+| GET | `/api/bookings?resourceId=1&status=CONFIRMED` | List bookings |
+| GET | `/api/bookings/{id}` | One booking |
+| POST | `/api/bookings/{id}/cancel` | Cancel a booking |
+
+```bash
+curl -X POST localhost:8089/api/resources -H 'Content-Type: application/json' \
+  -d '{"name":"Room A","type":"meeting-room"}'
+curl -X POST localhost:8089/api/bookings -H 'Content-Type: application/json' \
+  -d '{"resourceId":1,"bookedBy":"alice","start":"2027-01-01T10:00:00Z","end":"2027-01-01T11:00:00Z"}'
+```
+
+## Tests
 ```bash
 mvn test
 ```
-Or with the Maven wrapper: `./mvnw test`
 
-### 3. Run the application
-```bash
-mvn spring-boot:run
-```
-Or with the Maven wrapper: `./mvnw spring-boot:run`
-
-### 4. Port
-The application runs on port **8080** by default:
-
-```
-http://localhost:8080
-```
-To use a different port, set `server.port` in `src/main/resources/application.properties`, for example `server.port=8081`, then restart the application.
-
-## 👤 Author
-**Keshav Sharma** — Software Engineer
-- GitHub: https://github.com/Keshav2136
-- Portfolio: https://developer.fluxiondynamic.com
-- LinkedIn: https://www.linkedin.com/in/keshav2136
+## Notes / limits
+In-memory and single-instance; the overlap check and insert happen under one
+lock so concurrent requests cannot double-book. For production, persist to
+PostgreSQL and enforce the same rule in the database with an exclusion
+constraint over a `tstzrange`, which holds even across instances. No
+authentication or recurring bookings.
